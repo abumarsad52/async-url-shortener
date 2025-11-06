@@ -1,0 +1,58 @@
+services:
+  db:
+    image: postgres:15
+    container_name: urlshortener_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: url_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data  # persistent DB data
+
+  redis:
+    image: redis:7
+    container_name: urlshortener_redis
+    restart: always
+    ports:
+      - "6379:6379"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: urlshortener_api
+    restart: always
+    depends_on:
+      - db
+      - redis
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/url_db
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8001:8001"
+    volumes:
+      - .:/app  # Mount local folder for live code changes
+    user: "1000:1000"  # run as non-root for better security
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: urlshortener_celery
+    command: celery -A app.tasks.analytics.celery_app worker --loglevel=info
+    depends_on:
+      - db
+      - redis
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/url_db
+      REDIS_URL: redis://redis:6379/1
+    volumes:
+      - .:/app
+    user: "1000:1000"  # avoid running Celery as root
+
+volumes:
+  pg_data:
